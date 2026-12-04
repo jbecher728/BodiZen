@@ -151,7 +151,7 @@ Future<void> importFromZip(BuildContext context, Store p) async {
     final f = archive.findFile('data.json');
     if (f == null) throw Exception('data.json not found. Use a zip made by this app.');
     final root = jsonDecode(utf8.decode(f.content as List<int>)) as Map;
-    if (root['format'] != 'bodizen_export') throw Exception('not a BodiZen export');
+    if (root['format'] != 'bodizen_export' && root['format'] != 'successful_life_export') throw Exception('not a BodiZen export');
     final sec = Map<String, dynamic>.from(root['sections'] as Map);
     if (!context.mounted) return;
     final ok = await showDialog<bool>(
