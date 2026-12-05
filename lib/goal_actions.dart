@@ -31,6 +31,6 @@ Future<void> addToGoalsSheet(BuildContext context, Store p, String title, {Strin
       await addGoal(p, title: title, note: note, rep: 'days', rdays: [1, 3, 5], area: area, link: link);
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(link.isEmpty ? 'Added. Find it under Goals.' : 'Added. It ticks itself when you do it in a workout.')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(link.isEmpty ? 'Added. Find it under Goals.' : 'Added. It ticks itself when you do it in a workout.')));
   }
 }
