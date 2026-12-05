@@ -3,7 +3,7 @@ import 'planner.dart';
 import 'store.dart';
 
 /// "Add to my goals" from exercises and relief ideas.
-Future<void> addToGoalsSheet(BuildContext context, Store p, String title, {String note = '', String area = ''}) async {
+Future<void> addToGoalsSheet(BuildContext context, Store p, String title, {String note = '', String area = '', String link = ''}) async {
   final pick = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -22,15 +22,15 @@ Future<void> addToGoalsSheet(BuildContext context, Store p, String title, {Strin
   final today = DateTime(now.year, now.month, now.day);
   switch (pick) {
     case 'today':
-      await addGoal(p, title: title, note: note, area: area);
+      await addGoal(p, title: title, note: note, area: area, link: link);
     case 'tomorrow':
-      await addGoal(p, title: title, note: note, start: DateTime(today.year, today.month, today.day + 1), area: area);
+      await addGoal(p, title: title, note: note, start: DateTime(today.year, today.month, today.day + 1), area: area, link: link);
     case 'daily':
-      await addGoal(p, title: title, note: note, rep: 'daily', area: area);
+      await addGoal(p, title: title, note: note, rep: 'daily', area: area, link: link);
     default:
-      await addGoal(p, title: title, note: note, rep: 'days', rdays: [1, 3, 5], area: area);
+      await addGoal(p, title: title, note: note, rep: 'days', rdays: [1, 3, 5], area: area, link: link);
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Added. Find it under Today > Goals.')));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(link.isEmpty ? 'Added. Find it under Goals.' : 'Added. It ticks itself when you do it in a workout.')));
   }
 }

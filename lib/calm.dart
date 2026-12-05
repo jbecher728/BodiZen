@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'common.dart';
+import 'planner.dart';
 import 'store.dart';
 
 /// A gentle guided breathing timer: inhale 4 seconds, exhale 6 seconds.
@@ -49,6 +50,8 @@ class _CalmPageState extends State<CalmPage> with SingleTickerProviderStateMixin
       final l = widget.prefs!.getStringList('calm_log') ?? <String>[];
       l.add(dayKey(DateTime.now()));
       await widget.prefs!.setStringList('calm_log', l);
+      final t = await autoTick(widget.prefs!, 'calm');
+      if (t.isNotEmpty && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tickedNote(t).trim())));
     }
   }
 

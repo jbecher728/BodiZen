@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'store.dart';
 import 'common.dart';
+import 'planner.dart';
 
 /// Measurement fields stored in centimeters.
 const bodyFields = <List<String>>[
@@ -151,7 +152,10 @@ class _BodyPageState extends State<BodyPage> {
       }
     });
     await _persist();
-    _msg("Saved today's entry on this device.");
+    final ticked = <String>[];
+    if (entry.containsKey('weight_kg')) ticked.addAll(await autoTick(widget.prefs, 'weigh'));
+    if (entry.keys.any((k) => k != 'date' && k != 'weight_kg')) ticked.addAll(await autoTick(widget.prefs, 'measure'));
+    _msg("Saved today's entry on this device.${tickedNote(ticked)}");
   }
 
   Future<void> _delete(String date) async {

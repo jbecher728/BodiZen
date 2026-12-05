@@ -1,5 +1,6 @@
 import 'calm.dart';
 import 'goal_actions.dart';
+import 'planner.dart';
 import 'review.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -179,14 +180,19 @@ class _ExercisePageState extends State<ExercisePage> {
       if (!done.remove(id)) done.add(id);
     });
     await widget.prefs.setStringList('ex_done_$_today', done.toList());
+    if (done.contains(id)) {
+      final t = await autoTick(widget.prefs, 'ex:$id');
+      if (t.isNotEmpty && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tickedNote(t).trim())));
+    }
   }
 
   Future<void> _finish() async {
     final log = widget.prefs.getStringList('ex_log') ?? <String>[];
     if (!log.contains(_today)) log.add(_today);
     await widget.prefs.setStringList('ex_log', log);
+    final ticked = await autoTick(widget.prefs, 'workout');
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Workout logged. Nice work showing up for yourself.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Workout logged. Nice work showing up for yourself.${tickedNote(ticked)}')));
     }
   }
 
@@ -229,7 +235,7 @@ class _ExercisePageState extends State<ExercisePage> {
             OutlinedButton.icon(
               onPressed: () {
                 Navigator.pop(ctx);
-                addToGoalsSheet(context, widget.prefs, e.name, note: e.dose, area: 'physical');
+                addToGoalsSheet(context, widget.prefs, e.name, note: e.dose, area: 'physical', link: 'ex:${e.id}');
               },
               icon: const Icon(Icons.flag_outlined),
               label: const Text('Add to my goals'),

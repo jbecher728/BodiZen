@@ -46,7 +46,8 @@ class Goal {
   String rep; // '' (one time), 'daily', 'weekly', 'days'
   String area; // life area id or ''
   List<int> rdays; // weekdays 1=Mon..7=Sun for rep == 'days'
-  Goal({required this.id, required this.title, this.note = '', required this.start, this.stime = '', this.due = '', this.dtime = '', this.doneOn = '', this.imp = 5, this.done = false, List<String>? worked, List<String>? dones, this.rep = '', List<int>? rdays, this.area = ''})
+  String link; // what ticks it automatically: '', 'workout', 'calm', 'weigh', 'measure', or 'ex:<exercise id>'
+  Goal({required this.id, required this.title, this.note = '', required this.start, this.stime = '', this.due = '', this.dtime = '', this.doneOn = '', this.imp = 5, this.done = false, List<String>? worked, List<String>? dones, this.rep = '', List<int>? rdays, this.area = '', this.link = ''})
       : worked = worked ?? [],
         dones = dones ?? [],
         rdays = rdays ?? [];
@@ -54,7 +55,7 @@ class Goal {
   Map<String, dynamic> toJson() => {
         'id': id, 'title': title, 'note': note, 'importance': imp, 'start': start, 'start_time': stime,
         'due': due, 'due_time': dtime, 'done': done, 'done_on': doneOn, 'worked': worked,
-        'repeat': rep, 'repeat_days': rdays, 'done_dates': dones, 'area': area,
+        'repeat': rep, 'repeat_days': rdays, 'done_dates': dones, 'area': area, 'link': link,
       };
 
   factory Goal.fromJson(Map<String, dynamic> j) => Goal(
@@ -64,6 +65,7 @@ class Goal {
         done: j['done'] == true, doneOn: '${j['done_on'] ?? ''}', worked: List<String>.from((j['worked'] ?? const []) as List),
         area: '${j['area'] ?? ''}', rep: '${j['repeat'] ?? ''}', rdays: List<int>.from(((j['repeat_days'] ?? const []) as List).map((e) => (e as num).toInt())),
         dones: List<String>.from((j['done_dates'] ?? const []) as List),
+        link: '${j['link'] ?? _knownLinks[j['title']] ?? ''}',
       );
 
   bool get multi => rep.isEmpty && due.isNotEmpty && due != start;
@@ -107,9 +109,96 @@ class Goal {
 }
 
 /// Adds a goal from elsewhere in the app (exercises, relief, challenges).
-Future<void> addGoal(Store p, {required String title, String note = '', int imp = 5, String rep = '', List<int>? rdays, int? days, DateTime? start, String area = ''}) async {
+/// Goals added from suggestions before links existed still tick themselves.
+const _knownLinks = <String, String>{
+  '3 strength workouts a week': 'workout',
+  '7 days: Strength three times': 'workout',
+  'One calm minute a day': 'calm',
+  '7 days: Calm minute': 'calm',
+  'Weigh in once a week': 'weigh',
+  'Log waist and hips this week': 'measure',
+};
+
+/// What can tick a goal for you, as shown in the goal editor.
+const goalLinks = <(String, String)>[
+  ('', 'Nothing, I tick it'),
+  ('workout', 'Finishing a workout'),
+  ('calm', 'Finishing the Calm timer'),
+  ('weigh', 'Logging a weigh-in'),
+  ('measure', 'Logging measurements'),
+];
+
+String linkLabel(String link) {
+  if (link.startsWith('ex:')) return 'Ticks itself when you do this exercise';
+  switch (link) {
+    case 'workout':
+      return 'Ticks itself when you finish a workout';
+    case 'calm':
+      return 'Ticks itself when you finish the Calm timer';
+    case 'weigh':
+      return 'Ticks itself when you log a weigh-in';
+    case 'measure':
+      return 'Ticks itself when you log measurements';
+  }
+  return '';
+}
+
+/// Bumped when goals change outside the Goals page, so it can refresh.
+final goalsChanged = ValueNotifier<int>(0);
+
+/// Called when something is done elsewhere in the app (a workout, the Calm timer, a weigh-in).
+/// Ticks every open goal linked to it and returns their titles.
+/// A repeating goal done on an off day counts for its most recent scheduled day, if that one was missed.
+Future<List<String>> autoTick(Store p, String link) async {
+  if (link.isEmpty) return const [];
+  final t = _today(), key = dayKey(t);
+  final all = loadGoals(p);
+  final ticked = <String>[];
+  for (final g in all) {
+    if (g.link != link || g.done || _pd(g.start).isAfter(t)) continue;
+    if (g.repeats) {
+      if (g.scheduledOn(t)) {
+        if (!g.dones.contains(key)) {
+          g.dones.add(key);
+          ticked.add(g.title);
+        }
+      } else {
+        for (var i = 1; i <= 6; i++) {
+          final d = _addDays(t, -i);
+          if (_pd(g.start).isAfter(d)) break;
+          if (!g.scheduledOn(d)) continue;
+          if (!g.dones.contains(dayKey(d))) {
+            g.dones.add(dayKey(d));
+            ticked.add(g.title);
+          }
+          break;
+        }
+      }
+    } else if (g.multi) {
+      if (!g.worked.contains(key)) {
+        g.worked.add(key);
+        ticked.add(g.title);
+      }
+    } else {
+      g.done = true;
+      g.doneOn = key;
+      ticked.add(g.title);
+    }
+  }
+  if (ticked.isEmpty) return ticked;
+  await saveGoals(p, all);
+  goalsChanged.value++;
+  final n = notifier;
+  if (n != null) await schedulePlanner(n, p);
+  return ticked;
+}
+
+/// Short line for a snack bar after something ticked goals.
+String tickedNote(List<String> t) => t.isEmpty ? '' : t.length == 1 ? ' Goal ticked: ${t.first}.' : ' ${t.length} goals ticked.';
+
+Future<void> addGoal(Store p, {required String title, String note = '', int imp = 5, String rep = '', List<int>? rdays, int? days, DateTime? start, String area = '', String link = ''}) async {
   final t = start ?? _today();
-  final g = Goal(id: '${DateTime.now().microsecondsSinceEpoch}${title.hashCode.abs()}', title: title, note: note, imp: imp, start: dayKey(t), rep: rep, rdays: rdays, area: area);
+  final g = Goal(id: '${DateTime.now().microsecondsSinceEpoch}${title.hashCode.abs()}', title: title, note: note, imp: imp, start: dayKey(t), rep: rep, rdays: rdays, area: area, link: link);
   if (days != null && days > 1) g.due = dayKey(_addDays(t, days - 1));
   final all = loadGoals(p)..add(g);
   await saveGoals(p, all);
@@ -247,6 +336,22 @@ class PlannerPage extends StatefulWidget {
 class _PlannerPageState extends State<PlannerPage> {
   late List<Goal> goals = loadGoals(widget.prefs);
 
+  void _reload() {
+    if (mounted) setState(() => goals = loadGoals(widget.prefs));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    goalsChanged.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    goalsChanged.removeListener(_reload);
+    super.dispose();
+  }
+
   Future<void> _save() async {
     await saveGoals(widget.prefs, goals);
     if (mounted) setState(() {});
@@ -350,6 +455,15 @@ class _PlannerPageState extends State<PlannerPage> {
               TextField(controller: titleC, autofocus: existing == null, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: 'What do you want to get done?', border: const OutlineInputBorder(), errorText: err)),
               const SizedBox(height: 10),
               TextField(controller: noteC, maxLines: 2, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Notes (optional)', border: OutlineInputBorder())),
+              const SizedBox(height: 14),
+              const Text('Ticks itself when', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              if (g.link.startsWith('ex:'))
+                InputChip(label: const Text('You do this exercise'), selected: true, onDeleted: () => setS(() => g.link = ''))
+              else
+                Wrap(spacing: 6, runSpacing: 4, children: [
+                  for (final (id, label) in goalLinks) ChoiceChip(label: Text(label), selected: g.link == id, onSelected: (_) => setS(() => g.link = id)),
+                ]),
               const SizedBox(height: 14),
               Text('Importance: ${g.imp} of 10  •  ${_impLabel(g.imp)}', style: const TextStyle(fontWeight: FontWeight.w600)),
               Slider(min: 1, max: 10, divisions: 9, value: g.imp.toDouble(), label: '${g.imp}', activeColor: _impColor(g.imp), onChanged: (v) => setS(() => g.imp = v.round())),
@@ -503,6 +617,7 @@ class _PlannerPageState extends State<PlannerPage> {
     } else if (g.due.isNotEmpty && g.dtime.isNotEmpty) {
       bits.add('Due by ${_fmtTime(g.dtime)}');
     }
+    if (g.link.isNotEmpty && !g.done) bits.add(linkLabel(g.link));
     if (g.worked.isNotEmpty && !g.done) bits.add('Worked on ${g.worked.length} ${g.worked.length == 1 ? 'day' : 'days'}');
     final activeMulti = g.multi && _activeToday(g, t);
     final total = g.multi ? _pd(g.due).difference(s).inDays + 1 : 1;

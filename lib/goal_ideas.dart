@@ -12,7 +12,8 @@ class GoalIdea {
   final int? days; // for one-time goals that stretch over several days
   final int imp;
   final bool adultOnly;
-  const GoalIdea(this.title, this.note, {this.rep = 'daily', this.rdays = const [], this.days, this.imp = 5, this.adultOnly = false});
+  final String link; // ticks itself when this happens in the app
+  const GoalIdea(this.title, this.note, {this.rep = 'daily', this.rdays = const [], this.days, this.imp = 5, this.adultOnly = false, this.link = ''});
 }
 
 class IdeaGroup {
@@ -22,11 +23,11 @@ class IdeaGroup {
   const IdeaGroup(this.name, this.icon, this.ideas);
 }
 
-const _strength3 = GoalIdea('3 strength workouts a week', 'Any workout from the Fitness tab counts. Rest days in between help muscles grow.', rep: 'days', rdays: [1, 3, 5], imp: 7);
+const _strength3 = GoalIdea('3 strength workouts a week', 'Any workout from the Fitness tab counts. Rest days in between help muscles grow.', rep: 'days', rdays: [1, 3, 5], imp: 7, link: 'workout');
 const _morningStretch = GoalIdea('5-minute morning stretch', 'Neck, shoulders, back and hips, gently, after you get up.', imp: 6);
 const _walk = GoalIdea('Walk 20 minutes', 'Any pace that feels good. Outside if you can.', imp: 6);
-const _weighIn = GoalIdea('Weigh in once a week', 'Same morning routine each time, then log it under Body. Watch the trend, not single days.', rep: 'weekly', imp: 4, adultOnly: true);
-const _calm = GoalIdea('One calm minute a day', 'Use the Calm timer on the Fitness tab. Slow breaths, nothing else.', imp: 5);
+const _weighIn = GoalIdea('Weigh in once a week', 'Same morning routine each time, then log it under Body. Watch the trend, not single days.', rep: 'weekly', imp: 4, adultOnly: true, link: 'weigh');
+const _calm = GoalIdea('One calm minute a day', 'Use the Calm timer on the Fitness tab. Slow breaths, nothing else.', imp: 5, link: 'calm');
 
 const ideaGroups = <IdeaGroup>[
   IdeaGroup('Strength', Icons.fitness_center, [
@@ -46,7 +47,7 @@ const ideaGroups = <IdeaGroup>[
   ]),
   IdeaGroup('Body', Icons.monitor_weight_outlined, [
     _weighIn,
-    GoalIdea('Log waist and hips this week', 'Use a soft tape, relaxed, not pulled tight. Add it under Body.', rep: '', days: 7, imp: 3, adultOnly: true),
+    GoalIdea('Log waist and hips this week', 'Use a soft tape, relaxed, not pulled tight. Add it under Body.', rep: '', days: 7, imp: 3, adultOnly: true, link: 'measure'),
     GoalIdea('Stand up and move every hour', 'Two minutes of moving for every hour of sitting.', imp: 4),
   ]),
   IdeaGroup('Recovery', Icons.bedtime_outlined, [
@@ -118,7 +119,7 @@ class _GoalIdeasState extends State<GoalIdeas> {
   bool _have(GoalIdea i) => loadGoals(widget.prefs).any((g) => !g.done && g.title == i.title);
 
   Future<void> _add(GoalIdea i) async {
-    await addGoal(widget.prefs, title: i.title, note: i.note, imp: i.imp, rep: i.rep, rdays: i.rdays.isEmpty ? null : List<int>.from(i.rdays), days: i.days);
+    await addGoal(widget.prefs, title: i.title, note: i.note, imp: i.imp, rep: i.rep, rdays: i.rdays.isEmpty ? null : List<int>.from(i.rdays), days: i.days, link: i.link);
     await widget.onAdded();
     if (!mounted) return;
     setState(() {});
@@ -144,7 +145,7 @@ class _GoalIdeasState extends State<GoalIdeas> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(i.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text('${why ?? i.note}\n${_when(i)}', style: const TextStyle(height: 1.35)),
+      subtitle: Text('${why ?? i.note}\n${_when(i)}${i.link.isEmpty ? '' : '  •  ticks itself'}', style: const TextStyle(height: 1.35)),
       isThreeLine: true,
       trailing: have
           ? const Tooltip(message: 'Already in your goals', child: Icon(Icons.check_circle, color: Color(0xFF21877C)))
@@ -157,7 +158,7 @@ class _GoalIdeasState extends State<GoalIdeas> {
         SizedBox(height: 8),
         _Step(Icons.flag_outlined, 'Pick something your body will thank you for: a workout rhythm, a stretch habit, a walk, sleep or a calm minute.'),
         _Step(Icons.event_repeat, 'Make it one day, a few weeks, or repeating days. You get gentle reminders, more for the ones that matter most.'),
-        _Step(Icons.check_circle_outline, 'Tick it off each time. Missing one day is fine; a streak only resets after two missed days in a row.'),
+        _Step(Icons.check_circle_outline, 'Tick it off each time. Workout, calm and weigh-in goals tick themselves when you do them in the app. Missing one day is fine; a streak only resets after two missed days in a row.'),
       ]);
 
   @override

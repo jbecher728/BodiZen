@@ -35,7 +35,7 @@ class ChallengesPage extends StatelessWidget {
               subtitle: Text(c.$2),
               trailing: FilledButton.tonal(
                 onPressed: () async {
-                  await addGoal(prefs, title: '7 days: ${c.$1}', note: c.$2, imp: 6, days: 7);
+                  await addGoal(prefs, title: '7 days: ${c.$1}', note: c.$2, imp: 6, days: 7, link: c.$1 == 'Strength three times' ? 'workout' : c.$1 == 'Calm minute' ? 'calm' : '');
                   await onChanged();
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Started: ${c.$1}. Find it under Goals.')));
