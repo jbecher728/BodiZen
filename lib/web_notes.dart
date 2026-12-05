@@ -11,6 +11,7 @@ class UpdateNote {
 
 /// Newest first. Only the latest five are shown.
 const updateNotes = <UpdateNote>[
+  UpdateNote('b0.2', 'A new look', 'BodiZen has its own logo and start-up animation: a calm, strong figure with a brain you can see, in warm sand and teal. You can turn the animation off in Settings.'),
   UpdateNote('b0.1', 'Welcome to BodiZen', 'BodiZen is the fitness and body-care side of Shell, now its own app: exercise guides, body tracking, pain and tension relief, goals and a calm timer. Find our other apps under About.'),
 ];
 

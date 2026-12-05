@@ -99,7 +99,7 @@ if g.exists():
     else:
         print('WARNING: release shrinking marker not found')
 
-# App icon: legacy PNGs plus an adaptive icon (teal background + egg-and-fist foreground).
+# App icon: legacy PNGs plus an adaptive icon (sand background + strong, meditating brain-head figure).
 import shutil
 res = Path('android/app/src/main/res')
 for d in Path('icons/android').glob('mipmap-*'):
@@ -116,9 +116,16 @@ for d in Path('icons/android').glob('mipmap-*'):
 ''')
 (res / 'values').mkdir(parents=True, exist_ok=True)
 (res / 'values' / 'ic_launcher_background.xml').write_text('''<?xml version="1.0" encoding="utf-8"?>
-<resources><color name="ic_launcher_background">#21877C</color></resources>
+<resources><color name="ic_launcher_background">#EFE4CF</color></resources>
 ''')
 print('Icon installed')
+
+# Sand launch background so the start-up animation follows without a white flash.
+for f in res.glob('drawable*/launch_background.xml'):
+    lt = f.read_text()
+    lt = re.sub(r'<item android:drawable="[^"]*"\s*/>', '<item><shape><solid android:color="#FFEFE4CF"/></shape></item>', lt)
+    f.write_text(lt)
+print('Launch background set')
 
 # App ID (what Android and the Play Store use to identify the app). The code's package name stays as generated.
 APP_ID = 'com.bodizen.app'

@@ -21,6 +21,6 @@ ThemeData buildTheme(Brightness b) {
     useMaterial3: true,
     colorSchemeSeed: const Color(0xFF21877C),
     brightness: b,
-    scaffoldBackgroundColor: dark ? const Color(0xFF121816) : const Color(0xFFF8FAF8),
+    scaffoldBackgroundColor: dark ? const Color(0xFF121816) : const Color(0xFFFAF6EE),
   );
 }

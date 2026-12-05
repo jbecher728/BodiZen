@@ -315,7 +315,7 @@ class _RootState extends State<Root> {
     });
   }
   @override Widget build(BuildContext context) {
-    if (!ready) return const ColoredBox(color: Color(0xFF21877C));
+    if (!ready) return const ColoredBox(color: Color(0xFFEFE4CF));
     final show = !splashDone && store!.getBool('splash_off') != true && !MediaQuery.of(context).disableAnimations;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),

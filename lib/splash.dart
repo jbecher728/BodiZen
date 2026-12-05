@@ -1,13 +1,17 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-const _bg = Color(0xFF21877C);
-const _eggFill = Color(0xFFFFF3DA);
+// BodiZen look: warm sand, teal line work, cream fill, gold spark.
+const _bg = Color(0xFFEFE4CF);
+const _teal = Color(0xFF21877C);
+const _cream = Color(0xFFFFF3DA);
+const _brainFill = Color(0xFFFFE9C2);
+const _gold = Color(0xFFF2A516);
 const _ink = Color(0xFF1B3B38);
-const _inside = Color(0xFF0F3F3A);
-const _skin = Color(0xFFF2C58E);
 
-/// About 2.15 seconds: an egg drops, bounces three times, cracks, and a fist punches out.
+/// About 2.3 seconds: a head draws itself in, a brain traces itself inside it
+/// (the same line-drawn brain as Spark), calm closed eyes appear, strong arms
+/// and crossed legs draw in, the arms flex twice, then a gold halo and spark.
 /// Tap to skip. It can be turned off in Settings.
 class SplashScreen extends StatefulWidget {
   final VoidCallback onDone;
@@ -17,7 +21,7 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2150));
+  late final AnimationController c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2300));
   bool done = false;
 
   void _finish() {
@@ -45,196 +49,359 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
         child: ColoredBox(
           color: _bg,
           child: SizedBox.expand(
-            child: AnimatedBuilder(animation: c, builder: (_, __) => CustomPaint(painter: _EggPainter(c.value))),
+            child: AnimatedBuilder(animation: c, builder: (_, __) => CustomPaint(painter: _BodiZenPainter(c.value))),
           ),
         ),
       );
 }
 
-double _cl(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
-double _easeOutBack(double x) {
+// ---------- timing helpers ----------
+
+double _seg(double t, double a, double b) => ((t - a) / (b - a)).clamp(0.0, 1.0);
+double _easeOut(double x) => 1 - math.pow(1 - x, 3).toDouble();
+double _easeInOut(double x) => x < 0.5 ? 4 * x * x * x : 1 - math.pow(-2 * x + 2, 3).toDouble() / 2;
+double _back(double x) {
   const c1 = 1.70158, c3 = c1 + 1;
   return 1 + c3 * math.pow(x - 1, 3).toDouble() + c1 * math.pow(x - 1, 2).toDouble();
 }
 
-class _EggPainter extends CustomPainter {
-  final double t;
-  _EggPainter(this.t);
+// ---------- shape helpers (unit space, about -0.8..0.8) ----------
 
-  static Path _egg(double w, double h) {
-    final p = Path()..moveTo(0, -h / 2);
-    p.cubicTo(w * 0.34, -h / 2, w / 2, -h * 0.08, w / 2, h * 0.12);
-    p.cubicTo(w / 2, h * 0.34, w * 0.3, h / 2, 0, h / 2);
-    p.cubicTo(-w * 0.3, h / 2, -w / 2, h * 0.34, -w / 2, h * 0.12);
-    p.cubicTo(-w / 2, -h * 0.08, -w * 0.34, -h / 2, 0, -h / 2);
-    return p..close();
+typedef _Pts = List<Offset>;
+
+/// A cubic segment written as three points: control 1, control 2, end.
+/// A single-point entry is a straight line to that point.
+_Pts _flat(Offset start, List<List<Offset>> cmds, {bool open = false}) {
+  final pts = <Offset>[start];
+  var cur = start;
+  for (final c in cmds) {
+    if (c.length == 1) {
+      pts.add(c[0]);
+      cur = c[0];
+    } else {
+      const n = 18;
+      for (var i = 1; i <= n; i++) {
+        final u = i / n, a = math.pow(1 - u, 3).toDouble(), b = 3 * u * (1 - u) * (1 - u), cc = 3 * u * u * (1 - u), d = u * u * u;
+        pts.add(Offset(a * cur.dx + b * c[0].dx + cc * c[1].dx + d * c[2].dx, a * cur.dy + b * c[0].dy + cc * c[1].dy + d * c[2].dy));
+      }
+      cur = c[2];
+    }
+  }
+  if (!open) pts.add(start);
+  return pts;
+}
+
+const _o = Offset.new;
+_Pts _mir(_Pts p, double sd) => [for (final q in p) Offset(q.dx * sd, q.dy)];
+_Pts _off(_Pts p, double dx, double dy) => [for (final q in p) Offset(q.dx + dx, q.dy + dy)];
+_Pts _rot(_Pts p, Offset c, double a) {
+  final cs = math.cos(a), sn = math.sin(a);
+  return [
+    for (final q in p) Offset(c.dx + (q.dx - c.dx) * cs - (q.dy - c.dy) * sn, c.dy + (q.dx - c.dx) * sn + (q.dy - c.dy) * cs)
+  ];
+}
+
+/// Path through the first [frac] of each polyline, so shapes can draw themselves in.
+Path _partial(List<_Pts> subs, double frac) {
+  final p = Path();
+  if (frac <= 0) return p;
+  for (final s in subs) {
+    final n = s.length - 1, f = frac * n, k = f.floor();
+    p.moveTo(s[0].dx, s[0].dy);
+    for (var j = 1; j <= math.min(k, n); j++) {
+      p.lineTo(s[j].dx, s[j].dy);
+    }
+    if (k < n && f > k) {
+      final q = Offset.lerp(s[k], s[k + 1], f - k)!;
+      p.lineTo(q.dx, q.dy);
+    }
+  }
+  return p;
+}
+
+// Brain (same construction as Spark's splash).
+final List<_Pts> _brain = () {
+  final out = <_Pts>[];
+  for (final sd in [-1.0, 1.0]) {
+    final p = <Offset>[];
+    final cx = sd * 0.245;
+    for (var j = 0; j <= 180; j++) {
+      final th = 2 * math.pi * j / 180, b = 1 + 0.07 * math.sin(6 * th).abs();
+      p.add(Offset(cx + 0.24 * math.cos(th) * b, 0.36 * math.sin(th) * b));
+    }
+    out.add(p);
+  }
+  return out;
+}();
+final List<_Pts> _folds = () {
+  final out = <_Pts>[];
+  out.add([for (var j = 0; j <= 40; j++) Offset(0.012 * math.sin((-0.34 + 0.68 * j / 40) * 30), -0.34 + 0.68 * j / 40)]);
+  for (final sd in [-1.0, 1.0]) {
+    final cx = sd * 0.245;
+    for (final y0 in [-0.2, 0.0, 0.2]) {
+      final w = 0.24 * math.sqrt(1 - math.pow(y0 / 0.36, 2)) * 0.65;
+      out.add([
+        for (var j = 0; j <= 30; j++)
+          Offset(cx - w + 2 * w * j / 30, y0 + 0.03 * math.sin((cx - w + 2 * w * j / 30 + y0) * 28))
+      ]);
+    }
+  }
+  return out;
+}();
+
+final _Pts _head = [
+  for (var i = 0; i <= 120; i++)
+    () {
+      final a = math.pi / 2 + 2 * math.pi * i / 120, c = math.cos(a), sn = math.sin(a);
+      final ry = sn > 0 ? 0.37 : 0.36, rx = 0.29 * (sn > 0 ? 1 - 0.18 * sn * sn : 1);
+      return Offset(rx * c, -0.12 + ry * sn);
+    }()
+];
+
+// Right arm, flexed. [h] puffs the bicep.
+_Pts _arm(double h) => _flat(_o(.27, -.10), [
+      [_o(.31, -.16), _o(.37, -.16), _o(.40, -.10)],
+      [_o(.42, -.17 - h), _o(.54, -.20 - h), _o(.565, -.11)],
+      [_o(.572, -.08), _o(.572, -.075), _o(.578, -.07)],
+      [_o(.566, -.13), _o(.574, -.20), _o(.585, -.27)],
+      [_o(.70, -.27)],
+      [_o(.725, -.20), _o(.765, -.10), _o(.748, 0)],
+      [_o(.738, .08), _o(.69, .13), _o(.63, .125)],
+      [_o(.55, .12), _o(.47, .135), _o(.40, .105)],
+      [_o(.34, .085), _o(.30, .065), _o(.27, .05)],
+    ]);
+List<_Pts> _armLines(double h) => [
+      _flat(_o(.445, -.12 - .5 * h), [
+        [_o(.47, -.15 - .7 * h), _o(.51, -.16 - .7 * h), _o(.535, -.13 - .4 * h)]
+      ], open: true),
+      _flat(_o(.40, -.10), [
+        [_o(.405, -.07), _o(.41, -.04), _o(.425, -.02)]
+      ], open: true),
+      _flat(_o(.578, -.07), [
+        [_o(.59, -.05), _o(.60, -.035), _o(.615, -.03)]
+      ], open: true),
+      _flat(_o(.705, -.17), [
+        [_o(.725, -.12), _o(.73, -.07), _o(.72, -.03)]
+      ], open: true),
+    ];
+final _Pts _fist = () {
+  var x = .56;
+  const w = .0435;
+  final cmds = <List<Offset>>[
+    [_o(.55, -.30), _o(.545, -.36), _o(.56, -.40)]
+  ];
+  for (var i = 0; i < 4; i++) {
+    cmds.add([_o(x + .002, -.44), _o(x + w - .002, -.44), _o(x + w, -.405)]);
+    x += w;
+  }
+  cmds.add([_o(.75, -.37), _o(.75, -.31), _o(.70, -.27)]);
+  return _flat(_o(.585, -.27), cmds);
+}();
+final List<_Pts> _fistLines = [
+  [_o(.6035, -.405), _o(.6035, -.375)],
+  [_o(.647, -.405), _o(.647, -.375)],
+  [_o(.6905, -.405), _o(.6905, -.375)],
+  _flat(_o(.56, -.345), [
+    [_o(.60, -.325), _o(.65, -.325), _o(.69, -.35)]
+  ], open: true),
+];
+final _Pts _thigh = _flat(_o(0, .07), [
+  [_o(.12, .03), _o(.31, .07), _o(.43, .17)],
+  [_o(.52, .24), _o(.52, .37), _o(.42, .385)],
+  [_o(.30, .37), _o(.15, .31), _o(0, .29)],
+]);
+final List<_Pts> _thighLines = [
+  _flat(_o(.16, .10), [
+    [_o(.24, .11), _o(.31, .14), _o(.36, .19)]
+  ], open: true),
+  _flat(_o(.40, .22), [
+    [_o(.44, .25), _o(.455, .29), _o(.45, .33)]
+  ], open: true),
+];
+final _Pts _shin = _flat(_o(.44, .265), [
+  [_o(.32, .29), _o(.10, .325), _o(-.12, .325)],
+  [_o(-.12, .405)],
+  [_o(.05, .445), _o(.30, .465), _o(.43, .40)],
+  [_o(.49, .37), _o(.49, .29), _o(.44, .265)],
+]);
+final List<_Pts> _shinLines = [
+  _flat(_o(0, .42), [
+    [_o(.12, .425), _o(.24, .43), _o(.32, .415)]
+  ], open: true),
+];
+final _Pts _foot = _flat(_o(-.10, .325), [
+  [_o(-.17, .27), _o(-.27, .245), _o(-.31, .30)],
+  [_o(-.34, .37), _o(-.23, .43), _o(-.10, .41)],
+]);
+final List<_Pts> _footLines = [
+  [_o(-.285, .27), _o(-.255, .29)],
+  [_o(-.305, .31), _o(-.27, .32)],
+  [_o(-.30, .35), _o(-.265, .35)],
+];
+
+class _BodiZenPainter extends CustomPainter {
+  final double t; // 0..1
+  _BodiZenPainter(this.t);
+
+  Paint _line(double w, [double a = 1]) => Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = w
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..color = _teal.withValues(alpha: a);
+
+  Paint _fill(Color c, double a) => Paint()..color = c.withValues(alpha: a);
+
+  /// Outline that traces itself in, then fills with cream, then shows its detail lines.
+  void _shape(Canvas c, _Pts pts, double frac, double fill, [List<_Pts>? lines]) {
+    if (fill > 0) c.drawPath(_partial([pts], 1)..close(), _fill(_cream, fill));
+    c.drawPath(_partial([pts], frac), _line(.016));
+    if (lines != null && fill > 0) c.drawPath(_partial(lines, 1), _line(.011, fill));
   }
 
   @override
-  void paint(Canvas canvas, Size s) {
-    final ew = math.min(s.width * 0.44, 190.0), eh = ew * 1.3;
-    final ground = s.height * 0.70, rest = ground - eh / 2, cx = s.width / 2;
-
-    // ---- motion of the whole egg
-    double y = rest, lift = 0, sx = 1, sy = 1, ang = 0;
-    const starts = [0.26, 0.42, 0.53], durs = [0.16, 0.11, 0.07], fr = [0.22, 0.11, 0.05], amp = [1.0, 0.7, 0.45];
-    double squash(double k, double a) {
-      sy = 1 - 0.14 * k * a;
-      sx = 1 + 0.10 * k * a;
-      return 0;
-    }
-    if (t < 0.26) {
-      final u = t / 0.26;
-      y = -eh + (rest + eh) * u * u;
-      if (u > 0.88) squash((u - 0.88) / 0.12, 1.0);
-    } else if (t < 0.60) {
-      for (var i = 0; i < 3; i++) {
-        if (t >= starts[i] && t < starts[i] + durs[i]) {
-          final u = (t - starts[i]) / durs[i];
-          lift = 4 * u * (1 - u) * s.height * fr[i];
-          y = rest - lift;
-          final k = math.max(0.0, 1 - math.min(u, 1 - u) / 0.12);
-          squash(k, amp[i]);
-        }
-      }
-    } else if (t < 0.64) {
-      squash(1 - (t - 0.60) / 0.04, 0.3);
-    }
-    double shake = 0;
-    if (t >= 0.62 && t < 0.76) {
-      final q = (t - 0.62) / 0.14;
-      ang = math.sin(q * math.pi * 5) * 0.07 * (1 - q * 0.3);
-      shake = math.sin(q * math.pi * 14) * ew * 0.008;
-    }
-
-    // ---- shadow
-    final sh = 0.95 - 0.35 * _cl(lift / (s.height * 0.2));
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(cx, ground + 4), width: ew * sh, height: ew * 0.14),
-      Paint()..color = Colors.black.withValues(alpha: 0.22),
-    );
-
+  void paint(Canvas canvas, Size size) {
+    final s = math.min(size.width, size.height) * 0.5;
+    final cy = size.height * 0.40;
     canvas.save();
-    canvas.translate(cx + shake, y + eh / 2);
-    canvas.rotate(ang);
-    canvas.scale(sx, sy);
-    canvas.translate(0, -eh / 2);
+    canvas.translate(size.width / 2, cy);
+    canvas.scale(s);
 
-    final egg = _egg(ew, eh);
-    final line = Paint()..style = PaintingStyle.stroke..strokeWidth = 3.5..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round..color = _ink;
-    canvas.drawPath(egg, Paint()..color = _eggFill);
-    canvas.drawOval(Rect.fromCenter(center: Offset(-ew * 0.18, -eh * 0.24), width: ew * 0.16, height: eh * 0.22), Paint()..color = Colors.white.withValues(alpha: 0.45));
+    final g = _easeInOut(_seg(t, .28, .5)); // arms draw in
+    final lg = _easeInOut(_seg(t, .2, .42)); // legs draw in
+    final pm = math.sin(2 * math.pi * _seg(t, .52, .74)).abs(); // two flexes
 
-    final hc = Offset(ew * 0.13, -eh * 0.27); // top right: where the fist breaks out
-    final shift = hc - Offset(0, -eh * 0.12);
-    final tp = _cl((t - 0.76) / 0.24);
-
-    // ---- cracks
-    final cp = _cl((t - 0.64) / 0.12);
-    if (cp > 0) {
-      for (final pts in [
-        [hc, Offset(-ew * .10, -eh * .02) + shift, Offset(-ew * .04, eh * .08) + shift, Offset(-ew * .20, eh * .20) + shift],
-        [hc, Offset(-ew * .02, -eh * .21) + shift, Offset(-ew * .10, -eh * .27) + shift],
-        [hc, Offset(ew * .10, eh * .02) + shift, Offset(ew * .16, eh * .12) + shift],
-      ]) {
-        final path = Path()..moveTo(pts[0].dx, pts[0].dy);
-        for (final p in pts.skip(1)) {
-          path.lineTo(p.dx, p.dy);
-        }
-        for (final m in path.computeMetrics()) {
-          canvas.drawPath(m.extractPath(0, m.length * cp), line..strokeWidth = 2.6);
-        }
-      }
+    // Body: legs, arms, chest.
+    canvas.save();
+    canvas.translate(0, .34);
+    final lf = _seg(lg, .8, 1);
+    for (final sd in [1.0, -1.0]) {
+      _shape(canvas, _mir(_thigh, sd), lg, lf, [for (final l in _thighLines) _mir(l, sd)]);
     }
+    if (lf > 0) canvas.drawRect(const Rect.fromLTWH(-.04, .075, .08, .205), _fill(_cream, lf));
+    _Pts bk(_Pts p) => _off(_mir(p, -1), -.02, -.13);
+    _shape(canvas, bk(_foot), lg, lf, [for (final l in _footLines) bk(l)]);
+    _shape(canvas, _shin, lg, lf, _shinLines);
+    _shape(canvas, _foot, lg, lf, _footLines);
 
-    // ---- hole, arm, fist
-    if (tp > 0) {
-      final hp = _cl(tp / 0.3);
-      final r = ew * 0.28 * hp;
-      final hole = Path();
-      const n = 9;
-      for (var i = 0; i < n * 2; i++) {
-        final a = i / (n * 2) * math.pi * 2 + 0.2;
-        final rr = (i.isEven ? 1.0 : 0.62) * r * (1 + 0.12 * math.sin(i * 2.3));
-        final p = Offset(hc.dx + math.cos(a) * rr, hc.dy + math.sin(a) * rr * 1.1);
-        if (i == 0) {
-          hole.moveTo(p.dx, p.dy);
-        } else {
-          hole.lineTo(p.dx, p.dy);
-        }
-      }
-      hole.close();
-      canvas.drawPath(hole, Paint()..color = _inside);
-      canvas.drawPath(hole, line..strokeWidth = 3.0);
-
-      final fp = _cl((tp - 0.1) / 0.6);
-      if (fp > 0) {
-        final fw = ew * 0.50, fh = fw * 0.95;
-        final sc = 0.15 + 0.9 * _easeOutBack(fp);
-        final ease = 1 - math.pow(1 - fp, 2).toDouble();
-        final fc = Offset(hc.dx + ew * 0.09 * ease, hc.dy - ew * 0.20 * ease);
-        final tilt = 0.30 * ease; // leans out toward the upper right
-        // forearm, visible only inside the hole
-        canvas.save();
-        canvas.clipPath(hole);
-        canvas.translate(fc.dx, fc.dy);
-        canvas.rotate(tilt);
-        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(0, fh * sc * 0.9), width: fw * 0.62 * sc, height: fh * 1.2 * sc), const Radius.circular(8)), Paint()..color = _skin);
-        canvas.restore();
-        // fist
-        canvas.save();
-        canvas.translate(fc.dx, fc.dy);
-        canvas.rotate(tilt);
-        canvas.scale(sc, sc);
-        final body = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: fw, height: fh), Radius.circular(fw * 0.22));
-        canvas.drawRRect(body, Paint()..color = _skin);
-        final f = line..strokeWidth = 3.0 / sc.clamp(0.5, 2.0);
-        canvas.drawRRect(body, f);
-        for (var i = 1; i < 4; i++) {
-          final x = -fw / 2 + i * fw / 4;
-          canvas.drawLine(Offset(x, -fh / 2 + 2), Offset(x, -fh * 0.04), f);
-        }
-        canvas.drawLine(Offset(-fw / 2 + 3, -fh * 0.04), Offset(fw / 2 - 3, -fh * 0.04), f);
-        final thumb = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(0, fh * 0.22), width: fw * 0.80, height: fw * 0.27), Radius.circular(fw * 0.13));
-        canvas.save();
-        canvas.rotate(-0.12);
-        canvas.drawRRect(thumb, Paint()..color = _skin);
-        canvas.drawRRect(thumb, f);
-        canvas.restore();
-        canvas.restore();
-      }
-
-      // ---- flying shell pieces
-      final q = _cl(tp / 0.9);
-      for (var i = 0; i < 7; i++) {
-        final a = i / 7 * math.pi * 2 + 0.3;
-        final d = Offset(math.cos(a), math.sin(a));
-        final pos = hc + d * (ew * 0.2 + ew * 1.1 * q) + Offset(0, ew * 1.6 * q * q);
-        final sz = ew * (0.06 + 0.02 * (i % 3));
-        canvas.save();
-        canvas.translate(pos.dx, pos.dy);
-        canvas.rotate(a + q * 6);
-        final shard = Path()..moveTo(-sz, sz * 0.7)..lineTo(sz * 1.1, 0)..lineTo(-sz * 0.4, -sz)..close();
-        canvas.drawPath(shard, Paint()..color = _eggFill.withValues(alpha: 1 - q));
-        canvas.drawPath(shard, Paint()..style = PaintingStyle.stroke..strokeWidth = 2.2..color = _ink.withValues(alpha: 1 - q));
-        canvas.restore();
-      }
+    final h = .02 + .035 * pm;
+    final af = _seg(g, .8, 1);
+    for (final sd in [-1.0, 1.0]) {
+      _Pts tr(_Pts p) => _off(_rot(_mir(p, sd), Offset(sd * .3, 0), -sd * .08 * pm), -sd * .13, 0);
+      _shape(canvas, tr(_arm(h)), g, af, [for (final l in _armLines(h)) tr(l)]);
+      _shape(canvas, tr(_fist), _seg(g, .55, 1), af, [for (final l in _fistLines) tr(l)]);
     }
-
-    canvas.drawPath(egg, line..strokeWidth = 3.5);
+    final cf = _seg(g, .3, .6);
+    if (cf > 0) {
+      canvas.drawRect(const Rect.fromLTWH(-.152, -.11, .304, .168), _fill(_cream, 1));
+      canvas.drawPath(Path()..moveTo(-.14, .05)..quadraticBezierTo(0, .075, .14, .05), _line(.016, cf));
+      canvas.drawPath(
+          Path()
+            ..moveTo(-.01, -.02)
+            ..quadraticBezierTo(-.07, .03, -.12, 0)
+            ..moveTo(.01, -.02)
+            ..quadraticBezierTo(.07, .03, .12, 0),
+          _line(.011, cf));
+    }
     canvas.restore();
 
-    // ---- the app name fades in under the egg
-    final np = _cl((t - 0.80) / 0.12);
-    if (np > 0) {
-      final tpnt = TextPainter(
-        text: TextSpan(text: 'BodiZen', style: TextStyle(color: _eggFill.withValues(alpha: np), fontSize: ew * 0.22, fontWeight: FontWeight.w800, letterSpacing: 2)),
+    // Neck, ears, head.
+    final hd = _easeInOut(_seg(t, 0, .28)), hf = _seg(t, .22, .34);
+    if (hf > 0) {
+      canvas.drawRect(const Rect.fromLTWH(-.09, .18, .18, .07), _fill(_cream, hf));
+      canvas.drawPath(Path()..moveTo(-.09, .2)..lineTo(-.09, .245)..moveTo(.09, .2)..lineTo(.09, .245), _line(.016, hf));
+    }
+    for (final sd in [-1.0, 1.0]) {
+      final ear = [
+        for (var i = 0; i <= 20; i++)
+          Offset(sd * (.285 + .045 * math.cos(-math.pi / 2 + math.pi * i / 20)), -.06 + .07 * math.sin(-math.pi / 2 + math.pi * i / 20))
+      ];
+      if (hf > 0) canvas.drawPath(_partial([ear], 1)..close(), _fill(_cream, hf));
+      canvas.drawPath(_partial([ear], _seg(t, .15, .3)), _line(.016));
+    }
+    if (hf > 0) canvas.drawPath(_partial([_head], 1)..close(), _fill(_cream, hf));
+    canvas.drawPath(_partial([_head], hd), _line(.018));
+    final glow = _seg(t, .8, .9) * (1 - _seg(t, .95, 1) * .5);
+    if (glow > 0) {
+      canvas.drawPath(_partial([_head], 1), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .05
+        ..color = _gold.withValues(alpha: .25 * glow));
+    }
+
+    // Brain inside the head.
+    canvas.save();
+    canvas.translate(0, -.27);
+    canvas.scale(.46);
+    final bf = _seg(t, .35, .45);
+    if (bf > 0) {
+      final p = Path();
+      for (final lobe in _brain) {
+        p.addPath(_partial([lobe], 1)..close(), Offset.zero);
+      }
+      canvas.drawPath(p, _fill(_brainFill, bf));
+    }
+    canvas.drawPath(_partial(_brain, _easeInOut(_seg(t, .12, .38))), _line(.034));
+    canvas.drawPath(_partial(_folds, _seg(t, .2, .42)), _line(.022));
+    canvas.restore();
+
+    // Calm face.
+    final fc = _seg(t, .4, .55);
+    if (fc > 0) {
+      final face = Path();
+      for (final sd in [-1.0, 1.0]) {
+        face
+          ..moveTo(sd * .07 - .04, .06)
+          ..quadraticBezierTo(sd * .07, .09, sd * .07 + .04, .06);
+      }
+      face
+        ..moveTo(-.045, .15)
+        ..quadraticBezierTo(0, .18, .045, .15);
+      canvas.drawPath(face, _line(.014, fc));
+    }
+
+    // Halo and spark.
+    final z = _seg(t, .8, 1);
+    if (z > 0) {
+      canvas.drawCircle(const Offset(0, -.12), .48 + .2 * _easeOut(z), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .012
+        ..color = _gold.withValues(alpha: .7 * (1 - z)));
+    }
+    final sp = _seg(t, .8, .93);
+    if (sp > 0) {
+      final k = _back(sp) * .075;
+      canvas.save();
+      canvas.translate(0, -.6);
+      canvas.rotate((1 - sp) * 2);
+      final star = Path()
+        ..moveTo(0, -k)
+        ..lineTo(k * .28, -k * .28)
+        ..lineTo(k, 0)
+        ..lineTo(k * .28, k * .28)
+        ..lineTo(0, k)
+        ..lineTo(-k * .28, k * .28)
+        ..lineTo(-k, 0)
+        ..lineTo(-k * .28, -k * .28)
+        ..close();
+      canvas.drawPath(star, _fill(_gold, 1));
+      canvas.restore();
+    }
+    canvas.restore();
+
+    // Name.
+    final w = _seg(t, .84, .97);
+    if (w > 0) {
+      final tp = TextPainter(
+        text: TextSpan(
+            text: 'BodiZen',
+            style: TextStyle(color: _ink.withValues(alpha: w), fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
         textDirection: TextDirection.ltr,
       )..layout();
-      tpnt.paint(canvas, Offset(cx - tpnt.width / 2, ground + ew * 0.18 + (1 - np) * 8));
+      tp.paint(canvas, Offset(size.width / 2 - tp.width / 2, cy + s * .98));
     }
   }
 
   @override
-  bool shouldRepaint(_EggPainter old) => old.t != t;
+  bool shouldRepaint(_BodiZenPainter old) => old.t != t;
 }
