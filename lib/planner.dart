@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'common.dart';
 import 'challenges.dart';
+import 'goal_ideas.dart';
 import 'review.dart';
 import 'theme.dart';
 import 'store.dart';
@@ -557,7 +558,7 @@ class _PlannerPageState extends State<PlannerPage> {
     final done = goals.where((g) => g.done).toList()..sort((a, b) => b.doneOn.compareTo(a.doneOn));
     final (fin, total) = goalsSummary(widget.prefs);
     final msg = total == 0
-        ? 'Add one thing you want to get done. Big or small, it counts.'
+        ? 'Goals help you build a body and health routine. Start with an idea below, or add your own.'
         : fin == total
             ? 'All done for today. Well done!'
             : fin == 0
@@ -578,7 +579,16 @@ class _PlannerPageState extends State<PlannerPage> {
         ),
       ),
       const SizedBox(height: 12),
-      FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.add), label: const Text('Add a goal')),
+      GoalIdeas(
+        prefs: widget.prefs,
+        hasGoals: goals.isNotEmpty,
+        onAdded: () async {
+          await widget.onChanged();
+          if (mounted) setState(() => goals = loadGoals(widget.prefs));
+        },
+      ),
+      const SizedBox(height: 12),
+      FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.add), label: const Text('Add your own goal')),
       TextButton.icon(
         onPressed: () async {
           await Navigator.push(context, MaterialPageRoute(builder: (_) => ChallengesPage(prefs: widget.prefs, onChanged: widget.onChanged)));
@@ -600,7 +610,6 @@ class _PlannerPageState extends State<PlannerPage> {
             children: [for (final g in done.take(20)) _tile(g)],
           ),
         ),
-      if (goals.isEmpty) const Padding(padding: EdgeInsets.only(top: 24), child: Text('Nothing here yet. Goals can be for today, or stretch over days or weeks. Higher importance gets a few extra gentle reminders.', style: TextStyle(color: Colors.grey, height: 1.4))),
     ]);
   }
 }
